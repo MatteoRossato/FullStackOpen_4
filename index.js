@@ -1,6 +1,7 @@
 require('dotenv').config() //carica la librerira dotenv e di leggere e copiare ogni riga li presente
 const express = require('express') // server e gestione HTPP
 const mongoose = require('mongoose') // database e comunicazione con esso
+const logger = require('./utils/loggers') //connessione ai logger
 
 const app = express() //questo oggetto rappressenta ora il server
 
@@ -40,5 +41,5 @@ app.post('/api/blogs', (request, response) => {
 //accedi alla porta per comunicare, accende il server
 const PORT = process.env.PORT || 3003
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`)
+  logger.info(`Server running on port ${PORT}`)
 })
