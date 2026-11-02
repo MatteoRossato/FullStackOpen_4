@@ -1,0 +1,13 @@
+POST http://localhost:3003/api/blogs
+Content-Type: application/json
+
+{
+    "title": "il mio primo blog",
+    "author": "Matteo Rossato",
+    "url": "https://esempio.it/primo-blog",
+    "likes": 5
+}
+
+### 
+
+GET http://localhost:3003/api/blogs
