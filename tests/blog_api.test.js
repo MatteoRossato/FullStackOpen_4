@@ -4,6 +4,7 @@ const mongoose = require('mongoose')
 const supertest = require('supertest')
 const app = require('../app')
 const Blog = require('../models/blog')
+const User = require('../models/user')
 const helper = require('./test_helper')
 const blog = require('../models/blog')
 
@@ -12,6 +13,10 @@ const api = supertest(app)
 beforeEach(async() => {
     await Blog.deleteMany({})
     await Blog.insertMany(helper.initialBlogs)
+
+    await User.deleteMany({})
+    const user = new User({ username: 'root', name: 'Admin', passwordHash: 'finto' })
+    await user.save()
 })
 
 test('blogs are returned as json', async() => {
@@ -128,6 +133,49 @@ test('deleting with malformated id', async () => {
     
     const blogsAtEnd = await helper.blogsInDb()
     assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length)
+})
+
+test('likes of a blog can be updated', async () => {
+    const blogsAtStart = await helper.blogsInDb()
+    const blogToUpdate = blogsAtStart[0]
+
+    const response = await api
+        .put(`/api/blogs/${blogToUpdate.id}`)
+        .send({ ...blogToUpdate, likes: blogToUpdate.likes + 1 })
+        .expect(200)
+        .expect('Content-Type', /application\/json/)
+
+    assert.strictEqual(response.body.likes, blogToUpdate.likes + 1)
+
+    const blogsAtEnd = await helper.blogsInDb()
+    const updatedBlog = blogsAtEnd.find(blog => blog.id === blogToUpdate.id)
+    assert.strictEqual(updatedBlog.likes, blogToUpdate.likes + 1)
+})
+
+test('updating a non-existing blog returns 404', async () => {
+    const id = await helper.nonExistingId()
+
+    await api
+        .put(`/api/blogs/${id}`)
+        .send({ title: 'non esiste', url: 'http://example.com', likes: 1 })
+        .expect(404)
+})
+
+test('a new blog has a creator', async () => {
+    // creo un blog
+    await api
+        .post('/api/blogs')
+        .send({ title: 'Blog con creatore', url: 'http://example.com' })
+        .expect(201)
+
+    // nella lista dei blog c'è il creatore?
+    const blogsResponse = await api.get('/api/blogs')
+    const newBlog = blogsResponse.body.find(blog => blog.title === 'Blog con creatore')
+    assert.strictEqual(newBlog.user.username, 'root')
+
+    // nella lista degli utenti c'è il blog?
+    const usersResponse = await api.get('/api/users')
+    assert.strictEqual(usersResponse.body[0].blogs[0].title, 'Blog con creatore')
 })
 
 after(async() => {

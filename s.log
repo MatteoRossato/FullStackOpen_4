@@ -1,0 +1,12 @@
+◇ injected env (1) from .env
+connecting to MongoDB
+Server running on port 3003
+connected to MongoDB
+Method POST
+Path /api/users
+Body { username: 'matteo', name: 'M', password: 'segreta123' }
+---
+Method POST
+Path /api/login
+Body { username: 'matteo', password: 'segreta123' }
+---
