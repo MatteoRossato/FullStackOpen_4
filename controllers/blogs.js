@@ -1,6 +1,6 @@
 const blogsRouter = require('express').Router()
 const Blog = require('../models/blog')
-const User = require('../models/user')
+const { userExtractor } = require('../utils/middleware')
 
 //manda richiesta per lista di tutti i blog
 blogsRouter.get('/', async (request, response) => {
@@ -9,11 +9,8 @@ blogsRouter.get('/', async (request, response) => {
 })
 
 //richiesta di POST, crea nuovo blog e lo salvi nel database
-blogsRouter.post('/', async (request, response) => {
-    const user = await User.findOne({})
-    if (!user) {
-        return response.status(400).json({error: 'create a user first'})
-    }
+blogsRouter.post('/', userExtractor, async (request, response) => {
+    const user = request.user
 
     const blog = new Blog({...request.body, user: user._id})
     const savedBlog = await blog.save()
@@ -24,8 +21,20 @@ blogsRouter.post('/', async (request, response) => {
     response.status(201).json(savedBlog)
 })
 
-blogsRouter.delete('/:id', async (request, response) => {
-    await Blog.findByIdAndDelete(request.params.id)
+//cancella un blog, solo se chi lo chiede è il creatore
+blogsRouter.delete('/:id', userExtractor, async (request, response) => {
+    const user = request.user
+
+    const blog = await Blog.findById(request.params.id)
+    if (!blog) {
+        return response.status(404).end()
+    }
+
+    if (!blog.user || blog.user.toString() !== user._id.toString()) {
+        return response.status(403).json({error: 'only the creator can delete a blog'})
+    }
+
+    await blog.deleteOne()
     response.status(204).end()
 })
 

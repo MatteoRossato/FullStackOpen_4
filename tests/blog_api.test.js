@@ -5,10 +5,12 @@ const supertest = require('supertest')
 const app = require('../app')
 const Blog = require('../models/blog')
 const User = require('../models/user')
+const jwt = require('jsonwebtoken')
 const helper = require('./test_helper')
 const blog = require('../models/blog')
 
 const api = supertest(app)
+let token
 
 beforeEach(async() => {
     await Blog.deleteMany({})
@@ -17,6 +19,8 @@ beforeEach(async() => {
     await User.deleteMany({})
     const user = new User({ username: 'root', name: 'Admin', passwordHash: 'finto' })
     await user.save()
+
+    token = jwt.sign({ username: user.username, id: user._id }, process.env.SECRET)
 })
 
 test('blogs are returned as json', async() => {
@@ -50,6 +54,7 @@ test('a valid blog can be added', async() => {
 
     await api
         .post('/api/blogs')
+        .set('Authorization', `Bearer ${token}`)
         .send(newBlog)
         .expect(201)
         .expect('Content-Type', /application\/json/)
@@ -70,6 +75,7 @@ test('if like is missing, it default to 0', async () => {
 
   const response = await api
     .post('/api/blogs')
+    .set('Authorization', `Bearer ${token}`)
     .send(newBlog)
     .expect(201)
     .expect('Content-Type', /application\/json/)
@@ -87,6 +93,7 @@ test('blog without title is not added', async () => {
 
     await api
         .post('/api/blogs')
+        .set('Authorization', `Bearer ${token}`)
         .send(newBlog)
         .expect(400)
     
@@ -103,6 +110,7 @@ test('blog without url is not added', async () => {
 
     await api
         .post('/api/blogs')
+        .set('Authorization', `Bearer ${token}`)
         .send(newBlog)
         .expect(400)
     
@@ -111,24 +119,62 @@ test('blog without url is not added', async () => {
     
 })
 
-test('a blog can be deleted', async () => {
-    const blogAtStart = await helper.blogsInDb()
-    const blogToDelete = blogAtStart[0]
+//crea un blog con il token di root e lo restituisce
+const createBlog = async () => {
+    const response = await api
+        .post('/api/blogs')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Da cancellare', url: 'http://example.com' })
+        .expect(201)
+
+    return response.body
+}
+
+test('a blog can be deleted by its creator', async () => {
+    const blogToDelete = await createBlog()
 
     await api
         .delete(`/api/blogs/${blogToDelete.id}`)
+        .set('Authorization', `Bearer ${token}`)
         .expect(204)
 
     const blogsAtEnd = await helper.blogsInDb()
     const ids = blogsAtEnd.map(blog => blog.id)
     assert(!ids.includes(blogToDelete.id))
+    assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length)
+})
 
-    assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length - 1)
+test('a blog cannot be deleted without token', async () => {
+    const blogToDelete = await createBlog()
+
+    await api
+        .delete(`/api/blogs/${blogToDelete.id}`)
+        .expect(401)
+
+    const blogsAtEnd = await helper.blogsInDb()
+    assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length + 1)
+})
+
+test('a blog cannot be deleted by another user', async () => {
+    const blogToDelete = await createBlog()
+
+    const otherUser = new User({ username: 'altro', name: 'Altro', passwordHash: 'finto' })
+    await otherUser.save()
+    const otherToken = jwt.sign({ username: otherUser.username, id: otherUser._id }, process.env.SECRET)
+
+    await api
+        .delete(`/api/blogs/${blogToDelete.id}`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(403)
+
+    const blogsAtEnd = await helper.blogsInDb()
+    assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length + 1)
 })
 
 test('deleting with malformated id', async () => {
     await api
         .delete('/api/blogs/ciao')
+        .set('Authorization', `Bearer ${token}`)
         .expect(400)
     
     const blogsAtEnd = await helper.blogsInDb()
@@ -165,6 +211,7 @@ test('a new blog has a creator', async () => {
     // creo un blog
     await api
         .post('/api/blogs')
+        .set('Authorization', `Bearer ${token}`)
         .send({ title: 'Blog con creatore', url: 'http://example.com' })
         .expect(201)
 
@@ -176,6 +223,16 @@ test('a new blog has a creator', async () => {
     // nella lista degli utenti c'è il blog?
     const usersResponse = await api.get('/api/users')
     assert.strictEqual(usersResponse.body[0].blogs[0].title, 'Blog con creatore')
+})
+
+test('a blog without token is not added', async () => {
+    await api
+        .post('/api/blogs')
+        .send({ title: 'Senza token', url: 'http://example.com' })
+        .expect(401)
+
+    const blogsAtEnd = await helper.blogsInDb()
+    assert.strictEqual(blogsAtEnd.length, helper.initialBlogs.length)
 })
 
 after(async() => {

@@ -1,11 +1,38 @@
 const { response } = require('express')
+const jwt = require('jsonwebtoken')
 const logger = require('./logger')
+const User = require('../models/user')
 
 const requestLogger = (request, response, next) => {
     logger.info('Method', request.method)
     logger.info('Path', request.path)
     logger.info('Body', request.body)
     logger.info('---')
+    next()
+}
+
+//prende il token dalla richiesta e lo mette in request.token
+const tokenExtractor = (request, response, next) => {
+    const authorization = request.get('authorization')
+    if (authorization && authorization.startsWith('Bearer ')) {
+        request.token = authorization.replace('Bearer ', '')
+    } else {
+        request.token = null
+    }
+
+    next()
+}
+
+//controlla il token, trova l'utente e lo mette in request.user
+const userExtractor = async (request, response, next) => {
+    const decodedToken = jwt.verify(request.token, process.env.SECRET)
+
+    const user = await User.findById(decodedToken.id)
+    if (!user) {
+        return response.status(401).json({error: 'token invalid'})
+    }
+
+    request.user = user
     next()
 }
 
@@ -22,9 +49,11 @@ const errorHandler = (error, request, response, next) => {
         return response.status(400).json({error: error.message})
     } else if (error.name === 'MongoServerError' && error.message.includes('E11000 duplicate key error')) {
         return response.status(400).json({error: 'username must be unique'})
-        }
+    } else if (error.name === 'JsonWebTokenError'){
+        return response.status(401).json({error: 'token missing or invalid'})
+    }
 
     next(error)
 }
 
-module.exports = {requestLogger, unknownEndpoint, errorHandler}
+module.exports = {requestLogger, tokenExtractor, userExtractor, unknownEndpoint, errorHandler}
